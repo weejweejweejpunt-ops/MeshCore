@@ -60,6 +60,7 @@ static inline char* ltoa(long value, char* result, int base) {
 // By default nothing exists and nothing opens. An FsMock constructed with
 // `true` keeps whatever is written in memory, so a save()/load() round trip
 // can be tested.
+#ifndef OBSERVER_TEST_OWN_FILESYSTEM
 class File {
   std::vector<uint8_t>* _data;
   size_t _pos;
@@ -114,3 +115,4 @@ public:
 #ifndef FILESYSTEM
   #define FILESYSTEM FsMock
 #endif
+#endif  // OBSERVER_TEST_OWN_FILESYSTEM
