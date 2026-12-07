@@ -1959,6 +1959,13 @@ bool MyMesh::handleObserverCommand(char* command, char* reply) {
     }
     return true;
   }
+#if defined(OBSERVER_FILTER_STATS)
+  uint32_t offset;
+  if (observer::parseFilterStatsRequest(command, offset)) {
+    handleFilterStatsRequest(offset, reply);
+    return true;
+  }
+#endif
   if (observer::isAllowedReadCommand(command)) {
     handleCommand(0, command, reply);
     return true;

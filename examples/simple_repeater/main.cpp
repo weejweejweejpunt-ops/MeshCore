@@ -130,7 +130,13 @@ void loop() {
   observer::transport.service();
   char observer_command[observer::Transport::kCommandBytes];
   if (observer::transport.takeCommand(observer_command, sizeof(observer_command))) {
+#if defined(OBSERVER_FILTER_STATS)
+    // a piece of the filter statistics is longer than an ordinary CLI reply
+    static char reply[observer::kFilterStatsReplyBytes + 1];
+    reply[0] = 0;
+#else
     char reply[160] = {};
+#endif
     the_mesh.handleObserverCommand(observer_command, reply);
     observer::transport.replyCoC(reinterpret_cast<const uint8_t*>(reply), strlen(reply));
   }

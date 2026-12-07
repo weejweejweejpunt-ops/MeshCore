@@ -2,6 +2,9 @@
 
 #include <stdint.h>
 #include <string.h>
+#if defined(OBSERVER_FILTER_STATS)
+#include "ObserverFilterStats.h"
+#endif
 
 namespace observer {
 
@@ -26,6 +29,10 @@ inline bool isAllowedReadCommand(const char* command) {
   for (const char* candidate : allowed) {
     if (strcmp(command, candidate) == 0) return true;
   }
+#if defined(OBSERVER_FILTER_STATS)
+  uint32_t offset;
+  if (parseFilterStatsRequest(command, offset)) return true;
+#endif
   return false;
 }
 

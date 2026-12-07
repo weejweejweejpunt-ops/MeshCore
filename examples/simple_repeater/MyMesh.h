@@ -330,6 +330,10 @@ public:
 #if defined(SENSECAP_OBSERVER_TRANSPORT)
   bool handleObserverCommand(char* command, char* reply);
   bool handleUsbObserverCommand(char* command, char* reply);
+#if defined(OBSERVER_FILTER_STATS)
+  void handleFilterStatsRequest(uint32_t offset, char* reply);     // ObserverFilterStats.cpp
+  size_t buildFilterStatsJson(char* out, size_t capacity);
+#endif
   bool observerEnabled() const { return _prefs.observer_version_ == observer::ObserverNodePrefs::kObserverVersion && _prefs.observer_enabled == 1; }
   bool observerHasPeer() const { return _prefs.observer_version_ == observer::ObserverNodePrefs::kObserverVersion && _prefs.observer_peer_present == 1; }
   observer::PeerIdentity observerPeer() const {

@@ -11,7 +11,7 @@ Bluetooth to a nearby Linux host, which forwards it to MQTT with
 `docs/coc.md`). The DMC filter keeps working because it only decides what the
 repeater forwards; the observer log is written before that decision.
 
-**Status:** it builds, the native tests pass (539 in `native`) and
+**Status:** it builds, the native tests pass (555 in `native`) and
 `tools/observer/run_coc_tests.sh` passes. This 1.19.0.1 port has **not** been tested
 on hardware. The previous 1.18.0.1 port of this branch runs on a SenseCAP Solar P1.
 
@@ -25,6 +25,25 @@ DMC's `SenseCap_Solar_repeater`, `SENSECAP_SOLAR_WHITE_LED=1`. The observer need
 The migration from the long `observer_peer_*` preference names was dropped, as in
 throny's `v1.19.0-coc.2`. A device enrolled with firmware that still used those names
 must have booted the 1.18.0.1 port once, or be enrolled again.
+
+## Filter statistics (second environment)
+
+`SenseCap_Solar_repeater_observer_stats` is the same firmware plus
+`OBSERVER_FILTER_STATS`. It lets the Bluetooth host read the message that DMC's ESP32
+MQTT observer publishes on `meshcore/<IATA>/<pubkey>/filter`:
+
+- command `get filter.stats <offset>`; offset 0 takes a new snapshot;
+- reply `FS1 <snapshot> <offset> <total> <piece>`, pieces of at most 512 bytes that
+  never end inside a UTF-8 character; the whole message is at most 8192 bytes;
+- the message is DMC's (`MQTTFilterStatsJson.h`, copied unchanged) without
+  `timestamp`, `origin` and `origin_id`, which the host adds;
+- like DMC's observer it contains the filter settings: channel names, sender and text
+  rules, blocked path prefixes and watched channel names (never channel keys).
+
+Build it with `DMC_CHANNEL=coc-stats`. The host must check that `ver` contains
+`-stats-` before it sends the command: any other firmware closes the CoC link on a
+command it does not know. It also needs a meshcoretomqtt change (`bridge/filter_stats.py`);
+stock meshcoretomqtt simply does not ask.
 
 ## Build
 
@@ -73,8 +92,8 @@ shared `File`/`FsMock` test stubs are skipped when the observer test brings its 
   `observer enroll` just to troubleshoot: it replaces the enrolled host and needs
   the USB console.
 - `filter ...` and `dc.gate` commands are admin or USB only. The host may only
-  send the time sync and the fixed read-only commands in throny's allowlist. The filter statistics that
-  the ESP32 MQTT observer publishes are not published by this firmware.
+  send the time sync and the fixed read-only commands in throny's allowlist (plus
+  `get filter.stats` in the statistics environment).
 - Rolling back: flash the previous UF2 (the 1.18.0.1 port uses the same preference
   names, so the enrollment should be kept; untested). Firmware older than that port
   reads the old names and will most likely show `enrolled=0`.
