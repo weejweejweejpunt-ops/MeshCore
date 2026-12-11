@@ -8,6 +8,9 @@
 #if defined(OBSERVER_NODE_CONFIG)
 #include "ObserverNodeConfig.h"
 #endif
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+#include "ObserverNeighbors.h"
+#endif
 
 namespace observer {
 
@@ -39,6 +42,10 @@ inline bool isAllowedReadCommand(const char* command) {
 #if defined(OBSERVER_NODE_CONFIG)
   uint32_t config_offset;
   if (parseNodeConfigRequest(command, config_offset)) return true;
+#endif
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+  uint32_t neighbor_offset;
+  if (parseNeighborReportRequest(command, neighbor_offset)) return true;
 #endif
   return false;
 }

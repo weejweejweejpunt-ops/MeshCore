@@ -1,0 +1,220 @@
+#include <gtest/gtest.h>
+#include <string>
+#include <vector>
+
+#define OBSERVER_FILTER_STATS 1
+#define OBSERVER_NEIGHBOR_SCAN 1
+#include "observer/ObserverCommand.h"
+#include "helpers/MQTTNeighborsJson.h"
+
+using observer::NeighborStatus;
+
+namespace {
+
+constexpr int kSlots = 4;
+
+struct FakeMesh {
+  std::vector<std::string> slots = std::vector<std::string>(kSlots);   // "" = empty
+  int discovers = 0;
+  std::vector<uint8_t> queried;   // first id byte, in order
+  bool can_send = true;
+  uint32_t next_tag = 100;
+
+  void scanDiscover() { ++discovers; }
+  const uint8_t* scanNeighbor(int slot) {
+    return slots[slot].empty() ? nullptr : reinterpret_cast<const uint8_t*>(slots[slot].data());
+  }
+  bool scanQuery(const uint8_t* id, uint32_t& tag) {
+    if (!can_send) return false;
+    tag = next_tag++;
+    queried.push_back(id[0]);
+    return true;
+  }
+};
+
+std::string id(char c) { return std::string(observer::kNeighborIdBytes, c); }
+
+std::vector<uint8_t> answer(uint32_t tag, const std::string& names) {
+  std::vector<uint8_t> data(8 + names.size() + 5, 0);   // padded like a decrypted payload
+  memcpy(data.data(), &tag, 4);
+  memcpy(data.data() + 8, names.data(), names.size());
+  return data;
+}
+
+const uint8_t* bytes(const std::string& s) { return reinterpret_cast<const uint8_t*>(s.data()); }
+
+typedef observer::NeighborScan<kSlots> Scan;
+
+}  // namespace
+
+TEST(NeighborRequest, ParsesAndIsAllowed) {
+  uint32_t offset = 99;
+  EXPECT_TRUE(observer::parseNeighborReportRequest("get neighbors.stats 512", offset));
+  EXPECT_EQ(offset, 512u);
+  EXPECT_TRUE(observer::isAllowedReadCommand("get neighbors.stats 0"));
+  EXPECT_FALSE(observer::isAllowedReadCommand("get neighbors.stats 8192"));
+  EXPECT_FALSE(observer::isAllowedReadCommand("get neighbors.stats 00"));
+  EXPECT_FALSE(observer::isAllowedReadCommand("discover.neighbors"));
+  EXPECT_FALSE(observer::isAllowedReadCommand("neighbors"));
+}
+
+TEST(NeighborScan, StaysSilentUntilAHostAsks) {
+  Scan scan;
+  FakeMesh mesh;
+  mesh.slots[0] = id('a');
+  for (uint32_t t = 0; t < 600000; t += 1000) scan.loop(t, mesh);
+  EXPECT_EQ(mesh.discovers, 0);
+  EXPECT_TRUE(mesh.queried.empty());
+  EXPECT_FALSE(scan.ready());
+}
+
+TEST(NeighborScan, DiscoversThenAsksEachNeighbourInTurn) {
+  Scan scan;
+  FakeMesh mesh;
+  mesh.slots[0] = id('a');
+  mesh.slots[2] = id('c');
+  scan.hostAsked(1000);
+  scan.loop(1000, mesh);
+  EXPECT_EQ(mesh.discovers, 1);
+  scan.loop(60999, mesh);
+  EXPECT_TRUE(mesh.queried.empty());
+
+  mesh.slots[3] = id('d');                  // heard because of the discover
+  scan.loop(61000, mesh);                   // the discover window closes
+  scan.loop(61001, mesh);
+  ASSERT_EQ(mesh.queried.size(), 1u);
+  ASSERT_NE(scan.pendingId(), nullptr);
+  EXPECT_EQ(scan.pendingId()[0], 'a');
+  scan.loop(61002, mesh);
+  EXPECT_EQ(mesh.queried.size(), 1u) << "one at a time";
+
+  std::vector<uint8_t> wrong = answer(999, "xx");
+  EXPECT_FALSE(scan.onResponse(wrong.data(), wrong.size()));
+  std::vector<uint8_t> a = answer(100, "*,nl,nl-ut");
+  EXPECT_FALSE(scan.onResponse(a.data(), 7));
+  EXPECT_TRUE(scan.onResponse(a.data(), a.size()));
+  EXPECT_EQ(scan.pendingId(), nullptr);
+  EXPECT_FALSE(scan.onResponse(a.data(), a.size())) << "only once";
+
+  scan.loop(62000, mesh);                   // asks 'c'
+  scan.loop(62000 + 20000, mesh);           // no answer
+  scan.loop(82001, mesh);                   // asks 'd'
+  mesh.can_send = true;
+  std::vector<uint8_t> d = answer(102, "nl");
+  EXPECT_TRUE(scan.onResponse(d.data(), d.size()));
+  EXPECT_FALSE(scan.ready());
+  scan.loop(83000, mesh);
+  EXPECT_TRUE(scan.ready());
+  EXPECT_FALSE(scan.busy());
+  EXPECT_EQ(mesh.queried, (std::vector<uint8_t>{'a', 'c', 'd'}));
+
+  const char* scopes;
+  EXPECT_EQ(scan.result(0, bytes(mesh.slots[0]), scopes), NeighborStatus::Responded);
+  EXPECT_STREQ(scopes, "*,nl,nl-ut");
+  EXPECT_EQ(scan.result(2, bytes(mesh.slots[2]), scopes), NeighborStatus::Timeout);
+  EXPECT_STREQ(scopes, "");
+  EXPECT_EQ(scan.result(3, bytes(mesh.slots[3]), scopes), NeighborStatus::Responded);
+  EXPECT_EQ(scan.result(1, bytes(id('b')), scopes), NeighborStatus::NotQueried);
+  EXPECT_EQ(scan.result(0, bytes(id('z')), scopes), NeighborStatus::NotQueried) << "slot reused";
+  EXPECT_STREQ(scopes, "");
+}
+
+TEST(NeighborScan, ReportsAFullPacketPool) {
+  Scan scan;
+  FakeMesh mesh;
+  mesh.slots[1] = id('b');
+  mesh.can_send = false;
+  scan.hostAsked(0);
+  scan.loop(0, mesh);
+  scan.loop(60000, mesh);
+  scan.loop(60001, mesh);
+  scan.loop(60002, mesh);
+  EXPECT_TRUE(scan.ready());
+  const char* scopes;
+  EXPECT_EQ(scan.result(1, bytes(mesh.slots[1]), scopes), NeighborStatus::SendFailed);
+}
+
+TEST(NeighborScan, RepeatsOnceADayWhileTheHostKeepsAsking) {
+  Scan scan;
+  FakeMesh mesh;                            // no neighbours: only the discover
+  const uint32_t start = 0xFFFF0000u;       // millis() wraps during the day
+  scan.hostAsked(start);
+  scan.loop(start, mesh);
+  scan.loop(start + 60000, mesh);
+  scan.loop(start + 60001, mesh);
+  EXPECT_TRUE(scan.ready());
+
+  const uint32_t day = observer::kNeighborScanIntervalMs;
+  scan.hostAsked(start + day - 1000);
+  scan.loop(start + day - 1000, mesh);
+  EXPECT_EQ(mesh.discovers, 1);
+  scan.loop(start + day, mesh);
+  EXPECT_EQ(mesh.discovers, 2);
+  EXPECT_TRUE(scan.ready()) << "the previous list stays available";
+
+  scan.loop(start + day + 60000, mesh);
+  scan.loop(start + day + 60001, mesh);
+  scan.loop(start + 3 * day, mesh);         // host gone for two days
+  EXPECT_EQ(mesh.discovers, 2);
+  scan.hostAsked(start + 3 * day);
+  scan.loop(start + 3 * day, mesh);
+  EXPECT_EQ(mesh.discovers, 3);
+}
+
+TEST(NeighborScopes, DropsWhatCannotGoIntoJson) {
+  char out[observer::kNeighborScopeBytes];
+  const uint8_t raw[] = {'n', 'l', 0x01, 0xFF, 0xC3, 0xA2, 0xC3, 0, 'x'};
+  observer::copyNeighborScopes(out, raw, sizeof(raw));
+  EXPECT_STREQ(out, "nl??\xC3\xA2?");
+
+  std::string longer(94, 'a');
+  longer += "\xC3\xA2tail";                 // the 2-byte character does not fit
+  observer::copyNeighborScopes(out, bytes(longer), longer.size());
+  EXPECT_EQ(std::string(out), std::string(94, 'a'));
+}
+
+TEST(NeighborsJson, HasTheKeysOfDmcObservers) {
+  char out[observer::kNeighborReportBytes];
+  MQTTNeighborsJson json(out, sizeof(out));
+  ASSERT_TRUE(json.begin("*,nl", "nl"));
+  EXPECT_TRUE(json.add("AABB", 11.75f, true, 42, "nl,nl-ut", "responded"));
+  EXPECT_TRUE(json.add("CCDD", -6.25f, false, 0, "", "timeout"));
+  const size_t length = json.finish(2, 2, false);
+  ASSERT_EQ(length, strlen(out));
+
+  JsonDocument doc;
+  ASSERT_EQ(deserializeJson(doc, out), DeserializationError::Ok) << out;
+  EXPECT_STREQ(doc["self"]["scopes"], "*,nl");
+  EXPECT_STREQ(doc["self"]["default_scope"], "nl");
+  EXPECT_EQ(doc["total_neighbors"], 2);
+  EXPECT_EQ(doc["queried_neighbors"], 2);
+  EXPECT_EQ(doc["truncated"], false);
+  ASSERT_EQ(doc["neighbors"].size(), 2u);
+  EXPECT_STREQ(doc["neighbors"][0]["pubkey"], "AABB");
+  EXPECT_EQ(doc["neighbors"][0]["snr"].as<float>(), 11.75f);
+  EXPECT_EQ(doc["neighbors"][0]["heard_secs_ago"], 42);
+  EXPECT_STREQ(doc["neighbors"][0]["scopes"], "nl,nl-ut");
+  EXPECT_STREQ(doc["neighbors"][0]["status"], "responded");
+  EXPECT_TRUE(doc["neighbors"][1]["heard_secs_ago"].isNull());
+}
+
+TEST(NeighborsJson, StaysValidWhenTheBufferFills) {
+  char out[600];
+  MQTTNeighborsJson json(out, sizeof(out));
+  ASSERT_TRUE(json.begin("", "*"));
+  const std::string key(64, 'F');
+  int added = 0;
+  while (added < 50 && json.add(key.c_str(), 1.0f, true, 100000, "nl,nl-ut,nl-ut-utr", "responded")) ++added;
+  EXPECT_GT(added, 0);
+  EXPECT_LT(added, 50);
+  ASSERT_GT(json.finish(50, 50, true), 0u);
+  JsonDocument doc;
+  ASSERT_EQ(deserializeJson(doc, out), DeserializationError::Ok) << out;
+  EXPECT_EQ(doc["neighbors"].size(), static_cast<size_t>(added));
+  EXPECT_EQ(doc["truncated"], true);
+}
+
+int main(int argc, char** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

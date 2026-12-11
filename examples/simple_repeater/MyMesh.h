@@ -52,6 +52,9 @@
 #if defined(SENSECAP_OBSERVER_TRANSPORT)
 #include <observer/ObserverNodePrefs.h>
 #endif
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+#include <observer/ObserverNeighbors.h>
+#endif
 
 #ifdef WITH_BRIDGE
 extern AbstractBridge* bridge;
@@ -156,6 +159,11 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   void formatBatGateStatus(char* reply);
 #if MAX_NEIGHBOURS
   NeighbourInfo neighbours[MAX_NEIGHBOURS];
+#endif
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+  observer::NeighborScan<MAX_NEIGHBOURS> _neighbor_scan;
+  // marks the asked neighbour among matching_peer_indexes; no client has this index
+  static const int NEIGHBOR_PEER_INDEX = -2;
 #endif
   CayenneLPP telemetry;
   unsigned long set_radio_at, revert_radio_at;
@@ -338,6 +346,14 @@ public:
 #if defined(OBSERVER_NODE_CONFIG)
   void handleNodeConfigRequest(uint32_t offset, char* reply);      // ObserverNodeConfig.cpp
   size_t buildNodeConfigJson(char* out, size_t capacity);
+#endif
+#if defined(OBSERVER_NEIGHBOR_SCAN)                                  // ObserverNeighbors.cpp
+  void handleNeighborReportRequest(uint32_t offset, char* reply);
+  size_t buildNeighborReportJson(char* out, size_t capacity);
+  bool onNeighborScanResponse(const uint8_t* data, size_t len);
+  void scanDiscover();                                              // NeighborScan's host
+  const uint8_t* scanNeighbor(int slot);
+  bool scanQuery(const uint8_t* id, uint32_t& tag);
 #endif
   bool observerEnabled() const { return _prefs.observer_version_ == observer::ObserverNodePrefs::kObserverVersion && _prefs.observer_enabled == 1; }
   bool observerHasPeer() const { return _prefs.observer_version_ == observer::ObserverNodePrefs::kObserverVersion && _prefs.observer_peer_present == 1; }

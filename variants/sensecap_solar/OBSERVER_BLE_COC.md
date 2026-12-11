@@ -40,7 +40,7 @@ MQTT observer publishes on `meshcore/<IATA>/<pubkey>/filter`:
 - like DMC's observer it contains the filter settings: channel names, sender and text
   rules, blocked path prefixes and watched channel names (never channel keys).
 
-Build it with `DMC_CHANNEL=coc-stats-cfg`. The host must check that `ver` contains
+Build it with `DMC_CHANNEL=coc-stats-cfg-nb`. The host must check that `ver` contains
 `-stats-` before it sends the command: any other firmware closes the CoC link on a
 command it does not know. It also needs a meshcoretomqtt change (`bridge/filter_stats.py`);
 stock meshcoretomqtt simply does not ask.
@@ -57,8 +57,22 @@ stock meshcoretomqtt simply does not ask.
   the USB console;
 - the host must check that `ver` contains `-cfg-` before it sends `get config.stats`.
 
-The neighbour list on the `neighbors` topic needs no firmware support: the host builds
-it from the zero-hop repeater adverts in the packet log.
+## Neighbour list (same environment)
+
+`OBSERVER_NEIGHBOR_SCAN` adds what the `neighbors` topic needs, collected the way
+`dmc-observer-dev` does it:
+
+- command `get neighbors.stats <offset>`, in the same `FS1` pieces; at most 8192 bytes,
+  newest neighbours first, `truncated` when they do not all fit. The keys follow DMC's
+  `buildNeighborsMessage` (`MQTTNeighborsJson.h`);
+- once a day the repeater sends a zero-hop `discover.neighbors`, waits 60 s and then
+  asks each neighbour for its region names, one at a time (20 s per neighbour at most);
+- it only does this while a host keeps asking for the list (last request within two
+  hours). The first request after a reboot starts the first scan and gets
+  `ERR: no neighbor report yet` until that scan is done;
+- the list is built from the live neighbour table, so a neighbour heard between two
+  scans appears at once, with status `not_queried` until the next scan;
+- the host must check that `ver` contains `-nb-` before it sends the command.
 
 ## Build
 
@@ -108,7 +122,8 @@ shared `File`/`FsMock` test stubs are skipped when the observer test brings its 
   the USB console.
 - `filter ...` and `dc.gate` commands are admin or USB only. The host may only
   send the time sync and the fixed read-only commands in throny's allowlist (plus
-  `get filter.stats` and `get config.stats` in the statistics environment).
+  `get filter.stats`, `get config.stats` and `get neighbors.stats` in the statistics
+  environment).
 - Rolling back: flash the previous UF2 (the 1.18.0.1 port uses the same preference
   names, so the enrollment should be kept; untested). Firmware older than that port
   reads the old names and will most likely show `enrolled=0`.

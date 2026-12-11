@@ -993,7 +993,14 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
 
 int MyMesh::searchPeersByHash(const uint8_t *hash) {
   int n = 0;
-  for (int i = 0; i < acl.getNumClients(); i++) {
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+  // the neighbour we just asked for its regions, so its answer can be decrypted
+  const uint8_t* asked = _neighbor_scan.pendingId();
+  if (asked && mesh::Identity(asked).isHashMatch(hash) && acl.getClient(asked, PUB_KEY_SIZE) == NULL) {
+    matching_peer_indexes[n++] = NEIGHBOR_PEER_INDEX;
+  }
+#endif
+  for (int i = 0; i < acl.getNumClients() && n < MAX_CLIENTS; i++) {
     if (acl.getClientByIdx(i)->id.isHashMatch(hash)) {
       matching_peer_indexes[n++] = i; // store the INDEXES of matching contacts (for subsequent 'peer' methods)
     }
@@ -1003,6 +1010,13 @@ int MyMesh::searchPeersByHash(const uint8_t *hash) {
 
 void MyMesh::getPeerSharedSecret(uint8_t *dest_secret, int peer_idx) {
   int i = matching_peer_indexes[peer_idx];
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+  if (i == NEIGHBOR_PEER_INDEX) {
+    const uint8_t* asked = _neighbor_scan.pendingId();
+    if (asked) self_id.calcSharedSecret(dest_secret, mesh::Identity(asked));
+    return;
+  }
+#endif
   if (i >= 0 && i < acl.getNumClients()) {
     // lookup pre-calculated shared_secret
     memcpy(dest_secret, acl.getClientByIdx(i)->shared_secret, PUB_KEY_SIZE);
@@ -1043,11 +1057,25 @@ void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32
 void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, const uint8_t *secret,
                             uint8_t *data, size_t len) {
   int i = matching_peer_indexes[sender_idx];
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+  if (i == NEIGHBOR_PEER_INDEX) {
+    if (type == PAYLOAD_TYPE_RESPONSE) onNeighborScanResponse(data, len);
+    return;
+  }
+#endif
   if (i < 0 || i >= acl.getNumClients()) { // get from our known_clients table (sender SHOULD already be known in this context)
     MESH_DEBUG_PRINTLN("onPeerDataRecv: invalid peer idx: %d", i);
     return;
   }
   ClientInfo* client = acl.getClientByIdx(i);
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+  // a neighbour that is also a client answers under its client index
+  const uint8_t* asked = _neighbor_scan.pendingId();
+  if (type == PAYLOAD_TYPE_RESPONSE && asked && client->id.matches(mesh::Identity(asked))
+      && onNeighborScanResponse(data, len)) {
+    return;
+  }
+#endif
 
   if (type == PAYLOAD_TYPE_REQ) { // request (from a Known admin client!)
     uint32_t timestamp;
@@ -1983,6 +2011,13 @@ bool MyMesh::handleObserverCommand(char* command, char* reply) {
     return true;
   }
 #endif
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+  uint32_t neighbor_offset;
+  if (observer::parseNeighborReportRequest(command, neighbor_offset)) {
+    handleNeighborReportRequest(neighbor_offset, reply);
+    return true;
+  }
+#endif
   if (observer::isAllowedReadCommand(command)) {
     handleCommand(0, command, reply);
     return true;
@@ -2168,6 +2203,10 @@ void MyMesh::loop() {
     bat_gate.reset(getUptimeSecs());
     MESH_DEBUG_PRINTLN("battery gate: disabled, relaying resumed");
   }
+
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+  _neighbor_scan.loop(millis(), *this);
+#endif
 
   // update uptime
   uint32_t now = millis();
