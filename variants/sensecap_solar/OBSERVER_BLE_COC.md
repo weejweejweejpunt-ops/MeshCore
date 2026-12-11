@@ -40,10 +40,25 @@ MQTT observer publishes on `meshcore/<IATA>/<pubkey>/filter`:
 - like DMC's observer it contains the filter settings: channel names, sender and text
   rules, blocked path prefixes and watched channel names (never channel keys).
 
-Build it with `DMC_CHANNEL=coc-stats`. The host must check that `ver` contains
+Build it with `DMC_CHANNEL=coc-stats-cfg`. The host must check that `ver` contains
 `-stats-` before it sends the command: any other firmware closes the CoC link on a
 command it does not know. It also needs a meshcoretomqtt change (`bridge/filter_stats.py`);
 stock meshcoretomqtt simply does not ask.
+
+## Node settings and free heap (same environment)
+
+`OBSERVER_NODE_CONFIG` adds what the `config` topic and the status message need:
+
+- command `get config.stats <offset>`, in the same `FS1` pieces; at most 4096 bytes.
+  The keys follow DMC's `buildConfigMessage` (`MQTTNodeConfigJson.h`), without the
+  mqtt, alert, snmp, timezone and bridge sections and without `owner_key`. No
+  passwords or keys. The location is included only when the node shares it in adverts;
+- `stats-core` gains `"internal_heap"` (free heap in bytes, `dbgHeapFree()`), also on
+  the USB console;
+- the host must check that `ver` contains `-cfg-` before it sends `get config.stats`.
+
+The neighbour list on the `neighbors` topic needs no firmware support: the host builds
+it from the zero-hop repeater adverts in the packet log.
 
 ## Build
 
@@ -93,7 +108,7 @@ shared `File`/`FsMock` test stubs are skipped when the observer test brings its 
   the USB console.
 - `filter ...` and `dc.gate` commands are admin or USB only. The host may only
   send the time sync and the fixed read-only commands in throny's allowlist (plus
-  `get filter.stats` in the statistics environment).
+  `get filter.stats` and `get config.stats` in the statistics environment).
 - Rolling back: flash the previous UF2 (the 1.18.0.1 port uses the same preference
   names, so the enrollment should be kept; untested). Firmware older than that port
   reads the old names and will most likely show `enrolled=0`.

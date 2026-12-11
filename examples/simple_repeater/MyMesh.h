@@ -333,6 +333,11 @@ public:
 #if defined(OBSERVER_FILTER_STATS)
   void handleFilterStatsRequest(uint32_t offset, char* reply);     // ObserverFilterStats.cpp
   size_t buildFilterStatsJson(char* out, size_t capacity);
+  uint16_t observerBootId();
+#endif
+#if defined(OBSERVER_NODE_CONFIG)
+  void handleNodeConfigRequest(uint32_t offset, char* reply);      // ObserverNodeConfig.cpp
+  size_t buildNodeConfigJson(char* out, size_t capacity);
 #endif
   bool observerEnabled() const { return _prefs.observer_version_ == observer::ObserverNodePrefs::kObserverVersion && _prefs.observer_enabled == 1; }
   bool observerHasPeer() const { return _prefs.observer_version_ == observer::ObserverNodePrefs::kObserverVersion && _prefs.observer_peer_present == 1; }

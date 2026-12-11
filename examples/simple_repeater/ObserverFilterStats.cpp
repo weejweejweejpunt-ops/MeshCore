@@ -211,11 +211,7 @@ size_t MyMesh::buildFilterStatsJson(char* out, size_t capacity) {
 
   v.uptime_secs = (uint32_t)(uptime_millis / 1000);
 
-  // Per-boot id so an analyzer can tell a counter reset (reboot / clear stats)
-  // from a genuine drop in the rate. Seeded once from the boot-time wall clock.
-  static uint16_t s_boot_id = 0;
-  if (s_boot_id == 0) s_boot_id = (uint16_t)((getRTCClock()->getCurrentTime() & 0xFFFF) | 1);
-  v.boot_id = s_boot_id;
+  v.boot_id = observerBootId();
 
   JsonDocument doc;
   JsonObject root = doc.to<JsonObject>();
@@ -226,6 +222,14 @@ size_t MyMesh::buildFilterStatsJson(char* out, size_t capacity) {
   if (doc.overflowed()) return 0;             // out of memory: send nothing rather than half
   if (measureJson(doc) >= capacity) return 0;
   return serializeJson(doc, out, capacity);
+}
+
+// Per-boot id so an analyzer can tell a counter reset (reboot / clear stats) from a
+// genuine drop in the rate. Seeded once from the boot-time wall clock.
+uint16_t MyMesh::observerBootId() {
+  static uint16_t s_boot_id = 0;
+  if (s_boot_id == 0) s_boot_id = (uint16_t)((getRTCClock()->getCurrentTime() & 0xFFFF) | 1);
+  return s_boot_id;
 }
 
 void MyMesh::handleFilterStatsRequest(uint32_t offset, char* reply) {

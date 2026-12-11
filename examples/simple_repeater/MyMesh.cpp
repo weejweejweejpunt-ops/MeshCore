@@ -8,6 +8,9 @@
   #include <observer/ObserverCommand.h>
   #include <observer/ObserverOta.h>
   #include <observer/ObserverTransport.h>
+  #if defined(OBSERVER_NODE_CONFIG)
+    #include <utility/debug.h>   // dbgHeapFree()
+  #endif
   #define OBSERVER_LOG_OUTPUT observer::logOutput()
 #else
 #define OBSERVER_LOG_OUTPUT Serial
@@ -1602,6 +1605,13 @@ void MyMesh::formatStatsReply(char *reply) {
               bat_gate.isSuspended() ? "suspended" : "forwarding", (uint32_t)bat_gate.blockedCount());
     }
   }
+#if defined(OBSERVER_NODE_CONFIG)
+  // free heap, under the name the MQTT status message uses for it
+  size_t used = strlen(reply);
+  if (used > 0 && used < 128 && reply[used - 1] == '}') {
+    sprintf(&reply[used - 1], ",\"internal_heap\":%d}", dbgHeapFree());
+  }
+#endif
 }
 
 void MyMesh::formatRadioStatsReply(char *reply) {
@@ -1963,6 +1973,13 @@ bool MyMesh::handleObserverCommand(char* command, char* reply) {
   uint32_t offset;
   if (observer::parseFilterStatsRequest(command, offset)) {
     handleFilterStatsRequest(offset, reply);
+    return true;
+  }
+#endif
+#if defined(OBSERVER_NODE_CONFIG)
+  uint32_t config_offset;
+  if (observer::parseNodeConfigRequest(command, config_offset)) {
+    handleNodeConfigRequest(config_offset, reply);
     return true;
   }
 #endif

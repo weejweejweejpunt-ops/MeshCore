@@ -5,6 +5,9 @@
 #if defined(OBSERVER_FILTER_STATS)
 #include "ObserverFilterStats.h"
 #endif
+#if defined(OBSERVER_NODE_CONFIG)
+#include "ObserverNodeConfig.h"
+#endif
 
 namespace observer {
 
@@ -32,6 +35,10 @@ inline bool isAllowedReadCommand(const char* command) {
 #if defined(OBSERVER_FILTER_STATS)
   uint32_t offset;
   if (parseFilterStatsRequest(command, offset)) return true;
+#endif
+#if defined(OBSERVER_NODE_CONFIG)
+  uint32_t config_offset;
+  if (parseNodeConfigRequest(command, config_offset)) return true;
 #endif
   return false;
 }

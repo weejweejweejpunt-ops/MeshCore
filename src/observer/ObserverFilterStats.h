@@ -15,19 +15,24 @@ constexpr size_t kFilterStatsBytes = 8192;       // DMC's FILTER_JSON_BUFFER_SIZ
 constexpr size_t kFilterStatsPieceBytes = 512;
 constexpr size_t kFilterStatsReplyBytes = 544;   // coc::kRecordBytes
 
-inline bool parseFilterStatsRequest(const char* command, uint32_t& offset) {
-  static const char prefix[] = "get filter.stats ";
-  if (strncmp(command, prefix, sizeof(prefix) - 1) != 0) return false;
-  const char* digits = command + sizeof(prefix) - 1;
+// `<prefix><offset>` with a canonical decimal offset below `limit`.
+inline bool parsePieceRequest(const char* command, const char* prefix, size_t limit, uint32_t& offset) {
+  const size_t prefix_length = strlen(prefix);
+  if (strncmp(command, prefix, prefix_length) != 0) return false;
+  const char* digits = command + prefix_length;
   if (digits[0] == 0 || (digits[0] == '0' && digits[1] != 0)) return false;
   uint32_t value = 0;
   for (; *digits; ++digits) {
     if (*digits < '0' || *digits > '9') return false;
     value = value * 10 + static_cast<uint32_t>(*digits - '0');
-    if (value >= kFilterStatsBytes) return false;
+    if (value >= limit) return false;
   }
   offset = value;
   return true;
+}
+
+inline bool parseFilterStatsRequest(const char* command, uint32_t& offset) {
+  return parsePieceRequest(command, "get filter.stats ", kFilterStatsBytes, offset);
 }
 
 // Writes the reply for `offset` (NUL-terminated). A piece never ends inside a
