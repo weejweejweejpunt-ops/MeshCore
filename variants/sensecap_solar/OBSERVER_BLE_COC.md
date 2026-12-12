@@ -76,6 +76,12 @@ stock meshcoretomqtt simply does not ask.
   `ERR: no neighbor report yet` until that scan is done;
 - the list is built from the live neighbour table, so a neighbour heard between two
   scans appears at once, with status `not_queried` until the next scan;
+- a neighbour that has answered once stays `responded` with its last regions when a later
+  round gets no answer, because Cornmeister shows no regions for a neighbour whose status
+  is not `responded`. `timeout` and `send_failed` therefore only appear for a neighbour
+  that has not answered since the node started (with empty `scopes`). The answers are kept
+  in RAM only, so a reboot forgets them, and a neighbour that is replaced in the table
+  loses them. How old an answer is cannot be told from the report;
 - the host must check that `ver` contains `-nb-` before it sends the command.
 
 ## Build

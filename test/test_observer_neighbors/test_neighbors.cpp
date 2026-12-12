@@ -189,6 +189,112 @@ TEST(NeighborScan, AManualRoundAsksTheKnownNeighboursWithoutADiscover) {
   EXPECT_EQ(scan.result(2, bytes(mesh.slots[2]), scopes), NeighborStatus::Timeout);
 }
 
+TEST(NeighborScan, ReportsANeighbourThatAnsweredBeforeAsRespondedWithItsLastRegions) {
+  Scan scan;
+  FakeMesh mesh;
+  mesh.slots[0] = id('a');
+  mesh.slots[1] = id('b');
+  mesh.slots[2] = id('c');
+  const char* scopes;
+
+  // Round 1: a and b answer, c does not.
+  EXPECT_EQ(scan.startNow(0, mesh), 3);
+  scan.loop(0, mesh);
+  std::vector<uint8_t> a = answer(100, "nl,nl-ut");
+  EXPECT_TRUE(scan.onResponse(a.data(), a.size()));
+  scan.loop(1, mesh);
+  std::vector<uint8_t> b = answer(101, "nl");
+  EXPECT_TRUE(scan.onResponse(b.data(), b.size()));
+  scan.loop(2, mesh);
+  scan.loop(2 + 20000, mesh);               // c: no answer
+  scan.loop(20003, mesh);
+  ASSERT_TRUE(scan.ready());
+  EXPECT_EQ(scan.result(2, bytes(mesh.slots[2]), scopes), NeighborStatus::Timeout);
+  EXPECT_STREQ(scopes, "") << "never answered";
+
+  // Round 2: a does not answer, b answers with another list, c answers now.
+  EXPECT_EQ(scan.startNow(100000, mesh), 3);
+  scan.loop(100000, mesh);                  // asks a
+  scan.loop(100000 + 20000, mesh);          // no answer
+  scan.loop(120001, mesh);                  // asks b
+  std::vector<uint8_t> b2 = answer(104, "nl,nl-zh");
+  EXPECT_TRUE(scan.onResponse(b2.data(), b2.size()));
+  scan.loop(120002, mesh);                  // asks c
+  std::vector<uint8_t> c = answer(105, "*");
+  EXPECT_TRUE(scan.onResponse(c.data(), c.size()));
+  scan.loop(120003, mesh);
+  ASSERT_FALSE(scan.busy());
+  EXPECT_EQ(scan.result(0, bytes(mesh.slots[0]), scopes), NeighborStatus::Responded)
+      << "no answer now, but it answered in round 1";
+  EXPECT_STREQ(scopes, "nl,nl-ut");
+  EXPECT_EQ(scan.result(1, bytes(mesh.slots[1]), scopes), NeighborStatus::Responded);
+  EXPECT_STREQ(scopes, "nl,nl-zh");
+  EXPECT_EQ(scan.result(2, bytes(mesh.slots[2]), scopes), NeighborStatus::Responded);
+  EXPECT_STREQ(scopes, "*");
+
+  // Round 3: nothing can be sent. The earlier answers are still reported.
+  mesh.can_send = false;
+  EXPECT_EQ(scan.startNow(300000, mesh), 3);
+  for (uint32_t t = 300000; t < 300010; ++t) scan.loop(t, mesh);
+  ASSERT_FALSE(scan.busy());
+  EXPECT_EQ(scan.result(1, bytes(mesh.slots[1]), scopes), NeighborStatus::Responded);
+  EXPECT_STREQ(scopes, "nl,nl-zh");
+
+  // A neighbour that answers with no regions at all replaces the old list, and stays
+  // `Responded` (with none) when it does not answer later.
+  mesh.can_send = true;
+  mesh.slots[0] = "";
+  mesh.slots[2] = "";
+  EXPECT_EQ(scan.startNow(400000, mesh), 1);
+  scan.loop(400000, mesh);                  // asks b
+  std::vector<uint8_t> none = answer(mesh.next_tag - 1, "");
+  EXPECT_TRUE(scan.onResponse(none.data(), none.size()));
+  scan.loop(400001, mesh);
+  EXPECT_EQ(scan.result(1, bytes(mesh.slots[1]), scopes), NeighborStatus::Responded);
+  EXPECT_STREQ(scopes, "");
+  EXPECT_EQ(scan.startNow(500000, mesh), 1);
+  scan.loop(500000, mesh);                  // asks b again
+  scan.loop(520000, mesh);                  // no answer
+  scan.loop(520001, mesh);
+  EXPECT_EQ(scan.result(1, bytes(mesh.slots[1]), scopes), NeighborStatus::Responded);
+  EXPECT_STREQ(scopes, "");
+}
+
+TEST(NeighborScan, ANewNeighbourInASlotDoesNotInheritTheOldAnswer) {
+  Scan scan;
+  FakeMesh mesh;
+  mesh.slots[0] = id('a');
+  const char* scopes;
+  EXPECT_EQ(scan.startNow(0, mesh), 1);
+  scan.loop(0, mesh);
+  std::vector<uint8_t> a = answer(100, "nl,nl-ut");
+  EXPECT_TRUE(scan.onResponse(a.data(), a.size()));
+  scan.loop(1, mesh);
+  ASSERT_FALSE(scan.busy());
+
+  mesh.slots[0] = id('z');                  // a is replaced by z, who does not answer
+  EXPECT_EQ(scan.result(0, bytes(mesh.slots[0]), scopes), NeighborStatus::NotQueried);
+  EXPECT_STREQ(scopes, "");
+  EXPECT_EQ(scan.startNow(100000, mesh), 1);
+  scan.loop(100000, mesh);
+  scan.loop(120000, mesh);                  // no answer
+  scan.loop(120001, mesh);                  // nothing left
+  ASSERT_FALSE(scan.busy());
+  EXPECT_EQ(scan.result(0, bytes(mesh.slots[0]), scopes), NeighborStatus::Timeout)
+      << "z never answered";
+  EXPECT_STREQ(scopes, "");
+  EXPECT_EQ(scan.result(0, bytes(id('a')), scopes), NeighborStatus::NotQueried);
+
+  // z answers later; then a no-answer round keeps what z said.
+  EXPECT_EQ(scan.startNow(200000, mesh), 1);
+  scan.loop(200000, mesh);
+  std::vector<uint8_t> z = answer(mesh.next_tag - 1, "nl-zh");
+  EXPECT_TRUE(scan.onResponse(z.data(), z.size()));
+  scan.loop(200001, mesh);
+  EXPECT_EQ(scan.result(0, bytes(mesh.slots[0]), scopes), NeighborStatus::Responded);
+  EXPECT_STREQ(scopes, "nl-zh");
+}
+
 TEST(NeighborScan, AManualRoundNeedsKnownNeighboursAndNoRoundInProgress) {
   Scan scan;
   FakeMesh mesh;

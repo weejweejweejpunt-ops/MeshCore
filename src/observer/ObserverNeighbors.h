@@ -164,7 +164,11 @@ class NeighborScan {
     return true;
   }
 
-  // What the last scan learned about the neighbour now in `slot`.
+  // What to report about the neighbour now in `slot`. A neighbour that has answered
+  // once stays `Responded` with its last regions when a later round gets no answer:
+  // Cornmeister shows no regions for a neighbour that is not `responded`, and regions
+  // change rarely. Only a neighbour that has not answered since the node started is
+  // reported as `Timeout` or `SendFailed`, with no regions.
   NeighborStatus result(int slot, const uint8_t* id, const char*& scopes) const {
     scopes = "";
     if (slot < 0 || slot >= N) return NeighborStatus::NotQueried;
@@ -172,8 +176,8 @@ class NeighborScan {
     if (r.status == NeighborStatus::NotQueried || memcmp(r.id, id, kNeighborIdBytes) != 0) {
       return NeighborStatus::NotQueried;
     }
-    if (r.status == NeighborStatus::Responded) scopes = r.scopes;
-    return r.status;
+    scopes = r.scopes;
+    return r.answered ? NeighborStatus::Responded : r.status;
   }
 
  private:
@@ -181,7 +185,8 @@ class NeighborScan {
   struct Result {
     uint8_t id[kNeighborIdBytes];
     NeighborStatus status;
-    char scopes[kNeighborScopeBytes];
+    bool answered;                       // it has answered at some round since the start
+    char scopes[kNeighborScopeBytes];    // from that answer
   };
 
   bool due(uint32_t now) const {
@@ -191,6 +196,12 @@ class NeighborScan {
 
   void store(NeighborStatus status, const uint8_t* id) {
     Result& r = _results[_next];
+    // Another neighbour took this slot: what the old one answered is not his.
+    if (status != NeighborStatus::Responded && memcmp(r.id, id, kNeighborIdBytes) != 0) {
+      r.scopes[0] = 0;
+      r.answered = false;
+    }
+    if (status == NeighborStatus::Responded) r.answered = true;
     memcpy(r.id, id, kNeighborIdBytes);
     r.status = status;
     _waiting = false;
