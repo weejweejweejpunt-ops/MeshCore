@@ -1,5 +1,8 @@
 #pragma once
 
+#include <stdio.h>
+#include <string.h>
+
 #include "ObserverFilterStats.h"
 
 // `get neighbors.stats <offset>`: the host reads the neighbour list (the body of
@@ -30,6 +33,18 @@ inline const char* neighborStatusName(NeighborStatus status) {
     case NeighborStatus::Timeout: return "timeout";
     case NeighborStatus::SendFailed: return "send_failed";
     default: return "not_queried";
+  }
+}
+
+// The reply to `scan.neighbors`; `asked` is what NeighborScan::startNow returned.
+inline void formatNeighborScanReply(char* reply, int asked) {
+  if (asked < 0) {
+    strcpy(reply, "Err - a round is already running");
+  } else if (asked == 0) {
+    strcpy(reply, "Err - no neighbours known yet");
+  } else {
+    sprintf(reply, "OK - asking %d neighbours, up to %lu s", asked,
+            static_cast<unsigned long>(asked) * (kNeighborAnswerMs / 1000));
   }
 }
 
@@ -80,6 +95,26 @@ class NeighborScan {
   // false until the first scan has finished: there is no complete list yet
   bool ready() const { return _completed; }
   bool busy() const { return _phase != Phase::Idle; }
+
+  // A person asks for a round now (`scan.neighbors`): ask every neighbour in the table
+  // for its regions, without a discover first. Returns how many will be asked, 0 if
+  // the table is empty, or -1 while a round is already running. The next daily round
+  // is then a day after this one.
+  template <typename Host>
+  int startNow(uint32_t now, Host& host) {
+    if (busy()) return -1;
+    int known = 0;
+    for (int i = 0; i < N; ++i) {
+      if (host.scanNeighbor(i) != nullptr) ++known;
+    }
+    if (known == 0) return 0;
+    _started = true;
+    _started_at = now;
+    _phase = Phase::Querying;
+    _next = 0;
+    _waiting = false;
+    return known;
+  }
 
   // The neighbour whose answer is awaited, so the mesh can decrypt it.
   const uint8_t* pendingId() const { return _waiting ? _target : nullptr; }

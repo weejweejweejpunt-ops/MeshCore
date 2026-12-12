@@ -163,7 +163,7 @@ runs**; if any command is above the effective level the whole job is denied
 | Level | Examples |
 |-------|----------|
 | `read` (0) | `get …`, `ver`, `board`, `clock`, `neighbors`, `stats-*`, `filter stats/list`, `get acl`, `pwrmgt.*`, `sensor get/list`, `fleet status` |
-| `config` (1) | `set …` (except below), `filter …` edits, `advert`, `region` edits, `dc.gate …`, `clear stats`, `log start/stop`, `neighbor.remove`, `discover.neighbors`, `sensor set`, `powersaving …`, `fleet tags` |
+| `config` (1) | `set …` (except below), `filter …` edits, `advert`, `region` edits, `dc.gate …`, `clear stats`, `log start/stop`, `neighbor.remove`, `discover.neighbors`, `scan.neighbors`, `sensor set`, `powersaving …`, `fleet tags` |
 | `admin` (2) | `reboot`, `start ota`, radio settings (`set freq/radio/tx/…`, `tempradio`), `time`/`clock sync`, `clkreboot`, `shutdown`/`poweroff`, `setperm` |
 | `keys` (3) | `fleet key set/del` (rotate/revoke slots), `fleet off` (decommission) |
 | **never** | `password`, `set guest.password` / `ro.password`, `prv.key` / `set prv.key`, `set bridge.secret`, `erase`, `log erase`, `fleet channel`, `fleet maxlevel` |

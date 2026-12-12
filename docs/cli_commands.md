@@ -160,6 +160,15 @@ Lets a repeater without GPS, NTP or a battery-backed clock set its clock from th
 
 ---
 
+### Ask the neighbours for their regions
+
+**Usage:**
+- `scan.neighbors`
+
+Asks every neighbour in the table for its region names, one at a time (20 s at most each), without sending a discover first. Only in the SenseCAP Solar observer build with `OBSERVER_NEIGHBOR_SCAN`. It refuses while a round is running or when the table is empty. The next daily round then comes a day after this one.
+
+---
+
 ## Posts (Room Server Only)
 
 ### Post a message as the room server

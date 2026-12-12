@@ -84,7 +84,7 @@ level and the node's `fleet maxlevel`; otherwise nothing runs (`deny`).
 * **read** — `get …`, `ver`, `board`, `clock`, `neighbors`, `stats-*`,
   `filter` / `filter stats` / `filter list`, `fleet status|stats|key`
 * **config** — `set …` (other than below), `filter …`, `advert`, `region …`,
-  `clear stats`, `log start|stop`, `neighbor.remove`, `discover.neighbors`,
+  `clear stats`, `log start|stop`, `neighbor.remove`, `discover.neighbors`, `scan.neighbors`,
   `sensor set`, `powersaving on|off`, `gps …`, `fleet tags`, `fleet ack.spread`
 * **admin** — `reboot`, `start ota`, `shutdown`, `poweroff`, `clkreboot`,
   `set freq|radio|tx|af|extra.sf|allow.read.only|bridge.*`, `tempradio`,

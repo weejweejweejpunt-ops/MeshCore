@@ -67,6 +67,10 @@ stock meshcoretomqtt simply does not ask.
   `buildNeighborsMessage` (`MQTTNeighborsJson.h`);
 - once a day the repeater sends a zero-hop `discover.neighbors`, waits 60 s and then
   asks each neighbour for its region names, one at a time (20 s per neighbour at most);
+- `scan.neighbors`, typed on the USB console or sent over the LoRa CLI like
+  `discover.neighbors`, starts a round by hand: every neighbour in the table is asked for
+  its regions, without a discover first. It is refused while a round runs or when the
+  table is empty, and the next daily round then comes a day after this one;
 - it only does this while a host keeps asking for the list (last request within two
   hours). The first request after a reboot starts the first scan and gets
   `ERR: no neighbor report yet` until that scan is done;

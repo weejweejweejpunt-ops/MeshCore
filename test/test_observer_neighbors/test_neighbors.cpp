@@ -161,6 +161,85 @@ TEST(NeighborScan, RepeatsOnceADayWhileTheHostKeepsAsking) {
   EXPECT_EQ(mesh.discovers, 3);
 }
 
+TEST(NeighborScan, AManualRoundAsksTheKnownNeighboursWithoutADiscover) {
+  Scan scan;
+  FakeMesh mesh;
+  mesh.slots[0] = id('a');
+  mesh.slots[2] = id('c');
+  EXPECT_EQ(scan.startNow(5000, mesh), 2) << "no host has to ask first";
+  EXPECT_EQ(mesh.discovers, 0);
+  EXPECT_TRUE(scan.busy());
+  scan.loop(5000, mesh);                    // asks 'a'
+  ASSERT_EQ(mesh.queried.size(), 1u);
+  EXPECT_EQ(scan.startNow(5001, mesh), -1) << "one round at a time";
+
+  std::vector<uint8_t> a = answer(100, "nl,nl-ut");
+  EXPECT_TRUE(scan.onResponse(a.data(), a.size()));
+  scan.loop(5002, mesh);                    // asks 'c'
+  scan.loop(5002 + 20000, mesh);            // no answer
+  scan.loop(25003, mesh);                   // nothing left
+  EXPECT_TRUE(scan.ready());
+  EXPECT_FALSE(scan.busy());
+  EXPECT_EQ(mesh.discovers, 0);
+  EXPECT_EQ(mesh.queried, (std::vector<uint8_t>{'a', 'c'}));
+
+  const char* scopes;
+  EXPECT_EQ(scan.result(0, bytes(mesh.slots[0]), scopes), NeighborStatus::Responded);
+  EXPECT_STREQ(scopes, "nl,nl-ut");
+  EXPECT_EQ(scan.result(2, bytes(mesh.slots[2]), scopes), NeighborStatus::Timeout);
+}
+
+TEST(NeighborScan, AManualRoundNeedsKnownNeighboursAndNoRoundInProgress) {
+  Scan scan;
+  FakeMesh mesh;
+  EXPECT_EQ(scan.startNow(0, mesh), 0);
+  EXPECT_FALSE(scan.busy());
+  EXPECT_FALSE(scan.ready());
+
+  scan.hostAsked(0);
+  scan.loop(0, mesh);                       // the daily round has started: discover
+  mesh.slots[1] = id('b');
+  EXPECT_EQ(scan.startNow(10, mesh), -1) << "also while the discover runs";
+  EXPECT_EQ(mesh.discovers, 1);
+}
+
+TEST(NeighborScan, AManualRoundRestartsTheDailyClock) {
+  Scan scan;
+  FakeMesh mesh;
+  const uint32_t day = observer::kNeighborScanIntervalMs;
+  scan.hostAsked(0);
+  scan.loop(0, mesh);                       // daily round: discover, no neighbours yet
+  scan.loop(60000, mesh);
+  scan.loop(60001, mesh);
+  ASSERT_TRUE(scan.ready());
+  EXPECT_EQ(mesh.discovers, 1);
+
+  const uint32_t manual = day / 2;
+  mesh.slots[0] = id('a');
+  EXPECT_EQ(scan.startNow(manual, mesh), 1);
+  scan.loop(manual, mesh);
+  scan.loop(manual + 20000, mesh);          // times out
+  scan.loop(manual + 20001, mesh);
+  ASSERT_FALSE(scan.busy());
+
+  scan.hostAsked(day);
+  scan.loop(day, mesh);                     // a day after the first round, but not after the manual one
+  EXPECT_EQ(mesh.discovers, 1);
+  scan.hostAsked(manual + day);
+  scan.loop(manual + day, mesh);
+  EXPECT_EQ(mesh.discovers, 2);
+}
+
+TEST(NeighborScan, RepliesToTheCommand) {
+  char reply[160];
+  observer::formatNeighborScanReply(reply, 12);
+  EXPECT_STREQ(reply, "OK - asking 12 neighbours, up to 240 s");
+  observer::formatNeighborScanReply(reply, 0);
+  EXPECT_STREQ(reply, "Err - no neighbours known yet");
+  observer::formatNeighborScanReply(reply, -1);
+  EXPECT_STREQ(reply, "Err - a round is already running");
+}
+
 TEST(NeighborScopes, DropsWhatCannotGoIntoJson) {
   char out[observer::kNeighborScopeBytes];
   const uint8_t raw[] = {'n', 'l', 0x01, 0xFF, 0xC3, 0xA2, 0xC3, 0, 'x'};

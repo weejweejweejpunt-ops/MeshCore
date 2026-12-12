@@ -1852,6 +1852,18 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       sendNodeDiscoverReq();
       strcpy(reply, "OK - Discover sent");
     }
+  } else if (memcmp(command, "scan.neighbors", 14) == 0) {
+    const char* sub = command + 14;
+    while (*sub == ' ') sub++;
+    if (*sub != 0) {
+      strcpy(reply, "Err - scan.neighbors has no options");
+    } else {
+#if defined(OBSERVER_NEIGHBOR_SCAN)
+      observer::formatNeighborScanReply(reply, _neighbor_scan.startNow(millis(), *this));
+#else
+      strcpy(reply, "Err - neighbour scan is not in this build");
+#endif
+    }
   } else if (memcmp(command, "radio2", 6) == 0 && (command[6] == 0 || command[6] == ' ')) {
     handleRadio2Command(&command[6], reply);
   } else if (memcmp(command, "fleet", 5) == 0 && (command[5] == 0 || command[5] == ' ')) {

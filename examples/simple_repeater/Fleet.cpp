@@ -205,7 +205,7 @@ uint8_t commandLevel(const char* cmd) {
 
   static const char* const config[] = {
     "set", "filter", "advert", "advert.zerohop", "region", "clear stats", "log start", "log stop",
-    "neighbor.remove", "discover.neighbors", "sensor set", "powersaving on", "powersaving off", "gps",
+    "neighbor.remove", "discover.neighbors", "scan.neighbors", "sensor set", "powersaving on", "powersaving off", "gps",
   };
   for (auto w : config) if (is(cmd, w)) return FLEET_LVL_CONFIG;
 
